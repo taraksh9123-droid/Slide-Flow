@@ -16,6 +16,6 @@ Open the **AI** panel and provide your own Groq API key. The key is stored in th
 
 GitHub Pages deploys from the `main` branch through `.github/workflows/pages.yml`. The workflow installs locked dependencies and builds the site before publishing `dist/`.
 
-The canonical URL, `robots.txt`, sitemap, and web manifest are configured for `https://taraksh9123-droid.github.io/WordFlow/`. Update them if the published URL changes. After the site is public, verify the URL-prefix property in Google Search Console and submit `https://taraksh9123-droid.github.io/WordFlow/sitemap.xml`.
+The canonical URL, `robots.txt`, sitemap, and web manifest are configured for `https://taraksh9123-droid.github.io/Slide-Flow/`. Update them if the published URL changes. After the site is public, verify the URL-prefix property in Google Search Console and submit `https://taraksh9123-droid.github.io/Slide-Flow/sitemap.xml`.
 
 GitHub Pages project sites live under a repository path, so this repository cannot control the `github.io` host's root `/robots.txt`; submit the sitemap directly in Search Console. Google controls crawling, indexing, and search-result appearance, so these changes do not guarantee rankings or indexing.
