@@ -1,0 +1,23 @@
+{
+  "name": "Slide Flow — Presentation Editor",
+  "short_name": "Slide Flow",
+  "description": "Create and present polished slides with Slide Flow.",
+  "start_url": "/WordFlow/",
+  "scope": "/WordFlow/",
+  "display": "standalone",
+  "background_color": "#0b0d14",
+  "theme_color": "#0b0d14",
+  "icons": [
+    {
+      "src": "slide-flow-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "slide-flow-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

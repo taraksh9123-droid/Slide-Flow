@@ -1,4 +1,0 @@
-User-agent: *
-Allow: /
-
-Sitemap: https://taraksh9123-droid.github.io/slideFlow-By-Taraksh/sitemap.xml

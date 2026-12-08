@@ -1,6 +1,6 @@
 # Testing Report
 
-Run `npm install` and `npm run build` to validate the web build.
+Run `npm ci` and `npm run build` to validate the web build.
 
 The production build includes the static Slide Flow homepage and the editor at `editor.html`. Verify that the canonical URL, favicon, install manifest, `robots.txt`, and sitemap match the published GitHub Pages path before submitting the sitemap in Search Console. Check the homepage at 320px, tablet, and desktop widths for horizontal overflow.
 

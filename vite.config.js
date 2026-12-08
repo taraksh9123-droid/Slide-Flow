@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 const root = dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
-  base: process.env.GITHUB_ACTIONS === 'true' ? '/slideFlow-By-Taraksh/' : '/',
+  base: process.env.GITHUB_ACTIONS === 'true' ? '/WordFlow/' : '/',
   build: {
     outDir: resolve(root, 'dist'),
     emptyOutDir: true,

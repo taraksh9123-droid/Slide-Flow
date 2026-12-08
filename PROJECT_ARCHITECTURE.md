@@ -7,8 +7,9 @@ Slide Flow is a browser-based presentation editor built with vanilla JavaScript 
 - `store.js`: presentation state, autosave, recovery, and undo/redo snapshots.
 - `main.js`: UI shell, ribbon commands, canvas interactions, slideshow, and file workflows.
 - `styles.css`: editor layout, themes, canvas, ribbon, backstage, and responsive styles.
-- Root-level image, manifest, robots, and sitemap files: static assets and search metadata.
+- `public/`: icons, install manifest, social preview, `robots.txt`, and sitemap; Vite copies these static assets to the deployed site root.
 - `vite.config.js`: configures the app build and writes production output to `dist/`.
-- `pages.yml`: formerly `.github/workflows/pages.yml`; GitHub Actions will not discover it at the repository root.
+- `package.json` and `package-lock.json`: define the Vite development and production build.
+- `.github/workflows/pages.yml`: builds the site and deploys `dist/` to GitHub Pages.
 
 The presentation model stores slide dimensions, theme, slides, objects, backgrounds, transitions, animations, notes, media data, and metadata.
