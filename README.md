@@ -10,7 +10,23 @@ Requires Node.js 20 or newer. Run `npm ci` to install the locked dependencies, `
 
 ## Groq AI
 
-Open the **AI** panel and provide your own Groq API key. The key is stored in the browser's local storage and sent directly to Groq when you run an AI action. Do not use a personal key on a shared or untrusted computer.
+The assistant sends requests through a Cloudflare Worker; the Groq API key is stored as a Worker secret, not in visitors' browsers. It uses GPT-OSS 120B by default, with GPT-OSS 20B as a faster option. Web research is enabled by default for generation, outlines, and speaker notes. Deck generation researches first, then creates the required JSON in a separate request.
+
+### Deploy the AI Worker
+
+The Worker URL is `https://powerflow.tarakshchoudhary.workers.dev`. Its accepted browser origins are configured in `worker/wrangler.toml`:
+
+- `https://taraksh9123-droid.github.io` (published app)
+- `http://localhost:5173` and `http://127.0.0.1:5173` (Vite development server)
+- `http://localhost:4173` and `http://127.0.0.1:4173` (Vite preview server)
+
+In the Cloudflare dashboard, open **Workers & Pages** > **powerflow** > **Settings** > **Variables and Secrets**. Add `GROQ_API_KEY` as an encrypted **Secret** using your Groq API key; never add it as a plaintext variable or commit it to the repository. If deploying without the checked-in Wrangler config, also add `ALLOWED_ORIGINS` as a **Text** variable with the comma-separated origins listed above. Save and deploy the Worker.
+
+To deploy the checked-in Worker implementation from VS Code instead, run `npx wrangler login`, then from the repository root run `npx wrangler secret put GROQ_API_KEY --config worker/wrangler.toml` and `npx wrangler deploy --config worker/wrangler.toml`. The Wrangler config already includes `ALLOWED_ORIGINS`.
+
+The app defaults to the Worker URL above. Set `VITE_GROQ_WORKER_URL` locally or the GitHub Actions variable `GROQ_WORKER_URL` only if you use a different Worker URL. If the site is served from another domain, update `ALLOWED_ORIGINS` in `worker/wrangler.toml` and redeploy.
+
+The Worker accepts requests only from the configured browser origins and limits models and request shapes. Origin checks are not user authentication; before sharing the app publicly, configure a Cloudflare rate-limiting rule for the Worker to limit abuse and unexpected Groq usage.
 
 ## Deployment
 

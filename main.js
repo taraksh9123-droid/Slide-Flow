@@ -113,6 +113,7 @@ app.innerHTML = `
       <input id="aiPresentationName" type="text" maxlength="80" placeholder="AI can name it for you">
       <label for="aiPrompt">Describe the presentation</label>
       <textarea id="aiPrompt" placeholder="Example: A 6-slide launch plan for a new sustainable skincare brand, for retail partners"></textarea>
+      <label class="ai-research-toggle"><input id="aiWebResearch" type="checkbox" checked> Use web research for current facts</label>
       <div class="ai-generation-controls">
         <label for="aiSlideCount">Slides<input id="aiSlideCount" type="number" min="1" max="20" value="6"></label>
         <label for="aiThemeSelect">Design theme<select id="aiThemeSelect">${Object.keys(presentationThemes).map((name) => `<option value="${name}">${name}</option>`).join('')}</select></label>
@@ -123,18 +124,15 @@ app.innerHTML = `
         <button data-ai-action="rewrite">Rewrite selection</button>
         <button data-ai-action="notes">Speaker notes</button>
       </div>
-      <div class="ai-status" id="aiStatus">Add a Groq API key below to generate presentations.</div>
+      <div class="ai-status" id="aiStatus">Connect the Cloudflare AI Worker to generate presentations.</div>
       <div class="ai-provider">
-        <strong>Groq API setup</strong>
-        <p>Get a key from <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer">Groq Console</a>. Your key stays in this browser.</p>
+        <strong>Cloudflare AI Worker</strong>
+        <p>Groq requests are sent through the configured Cloudflare Worker. Your Groq API key stays on the server.</p>
         <label for="aiModel">Model</label>
         <select id="aiModel">
-          <option value="llama-3.3-70b-versatile">Llama 3.3 70B (recommended)</option>
-          <option value="llama-3.1-8b-instant">Llama 3.1 8B (faster)</option>
+          <option value="openai/gpt-oss-120b">GPT-OSS 120B (recommended, web search)</option>
+          <option value="openai/gpt-oss-20b">GPT-OSS 20B (faster, web search)</option>
         </select>
-        <label for="aiKeyDrawer">Groq API key</label>
-        <input id="aiKeyDrawer" type="password" autocomplete="off" placeholder="gsk_…">
-        <button id="saveAiDrawer">Save Groq settings</button>
       </div>
     </div>
   </aside>
@@ -1196,7 +1194,7 @@ function renderBackstage(menu){
   else if(menu==='print')content.innerHTML=`<h1>Print</h1><button class="backstage-action" id="printBtn"><strong>Print Presentation</strong><span>Print slides or save as PDF</span></button>`;
   else if(menu==='share')content.innerHTML=`<h1>Share</h1><div class="backstage-actions"><button class="backstage-action" id="shareLink"><strong>Copy share link</strong><span>Copies the current app URL</span></button><button class="backstage-action" id="downloadShare"><strong>Download presentation</strong><span>Send the editable file to another user</span></button></div>`;
   else if(menu==='properties')content.innerHTML=`<h1>Presentation Properties</h1><div class="property-row" style="max-width:500px"><label>Title</label><input id="propertyTitle" value="${store.presentation.name}"></div><div class="property-row" style="max-width:500px"><label>Created</label><input value="${new Date(store.presentation.createdAt).toLocaleString()}\" readonly></div><div class="property-row" style="max-width:500px"><label>Updated</label><input value="${new Date(store.presentation.updatedAt).toLocaleString()}\" readonly></div>`;
-  else if(menu==='settings')content.innerHTML=`<h1>Settings</h1><div class="property-card" style="max-width:600px"><h3>Appearance</h3><div class="property-row"><label>Theme</label><select id="uiTheme"><option value="light" ${document.body.classList.contains('dark')?'':'selected'}>Light</option><option value="dark" ${document.body.classList.contains('dark')?'selected':''}>Dark</option></select></div><div class="property-row"><label>Autosave</label><select id="autosaveInterval"><option>700 ms</option><option>5 seconds</option><option>30 seconds</option></select></div><div class="property-row"><label>Default font</label><select><option>Aptos</option><option>Arial</option><option>Calibri</option></select></div></div><div class="property-card" style="max-width:600px"><h3>Groq AI Assistant</h3><div class="property-row"><label>Groq API key</label><input type="password" id="aiKey" autocomplete="off" placeholder="gsk_…"></div><button id="saveAi">Save Groq API key in this browser</button></div>`;
+  else if(menu==='settings')content.innerHTML=`<h1>Settings</h1><div class="property-card" style="max-width:600px"><h3>Appearance</h3><div class="property-row"><label>Theme</label><select id="uiTheme"><option value="light" ${document.body.classList.contains('dark')?'':'selected'}>Light</option><option value="dark" ${document.body.classList.contains('dark')?'selected':''}>Dark</option></select></div><div class="property-row"><label>Autosave</label><select id="autosaveInterval"><option>700 ms</option><option>5 seconds</option><option>30 seconds</option></select></div><div class="property-row"><label>Default font</label><select><option>Aptos</option><option>Arial</option><option>Calibri</option></select></div></div><div class="property-card" style="max-width:600px"><h3>AI Assistant</h3><p>AI requests are securely routed through the configured Cloudflare Worker. The provider key is managed server-side.</p></div>`;
   bindBackstage(menu);
 }
 
@@ -1242,7 +1240,6 @@ function bindBackstage(menu){
   $('#downloadShare')?.addEventListener('click',()=>savePresentation());
   $('#propertyTitle')?.addEventListener('change',(event)=>{beforeChange();store.presentation.name=event.target.value;els.title.textContent=event.target.value;});
   $('#uiTheme')?.addEventListener('change',(event)=>setUiTheme(event.target.value));
-  $('#saveAi')?.addEventListener('click',()=>{const key=$('#aiKey')?.value?.trim();if(!key){toast('Enter a Groq API key to configure the assistant');return;}localStorage.setItem('powrflow-groq-api-key',key);toast('Groq API key stored in this browser');});
 }
 function contentHandlers(){}
 
@@ -1569,20 +1566,19 @@ function updateThemeToggle(){
   button.setAttribute('aria-label',button.title);
 }
 
-const GROQ_CHAT_COMPLETIONS_URL='https://api.groq.com/openai/v1/chat/completions';
-const DEFAULT_GROQ_MODEL='llama-3.3-70b-versatile';
+const GROQ_WORKER_URL=(import.meta.env.VITE_GROQ_WORKER_URL||'https://powerflow.tarakshchoudhary.workers.dev').replace(/\/+$/,'');
+const DEFAULT_GROQ_MODEL='openai/gpt-oss-120b';
+const GROQ_WEB_SEARCH_MODELS=['openai/gpt-oss-120b','openai/gpt-oss-20b'];
 
 function openAiDrawer(){
   const drawer=$('#aiDrawer');
   drawer.hidden=false;
   drawer.classList.add('open');
-  $('#aiModel').value=localStorage.getItem('powrflow-groq-model')||DEFAULT_GROQ_MODEL;
-  $('#aiKeyDrawer').value='';
+  const savedModel=localStorage.getItem('powrflow-groq-model');
+  $('#aiModel').value=[...$('#aiModel').options].some(option=>option.value===savedModel)?savedModel:DEFAULT_GROQ_MODEL;
   $('#aiPresentationName').value='';
   $('#aiThemeSelect').value=presentationThemes[store.presentation.theme.name]?store.presentation.theme.name:'Office';
-  $('#aiStatus').textContent=localStorage.getItem('powrflow-groq-api-key')
-    ?'Groq is configured. Describe your presentation and generate it.'
-    :'Add a Groq API key below to generate presentations.';
+  $('#aiStatus').textContent='Cloudflare AI Worker is configured. Describe your presentation and generate it.';
   $('#aiPrompt').focus();
 }
 function closeAiDrawer(){
@@ -1590,29 +1586,31 @@ function closeAiDrawer(){
   $('#aiDrawer').hidden=true;
 }
 
-async function groqChatCompletion(messages, jsonMode=false){
-  const key=$('#aiKeyDrawer').value.trim()||localStorage.getItem('powrflow-groq-api-key')||'';
-  if(!key)throw new Error('Add your Groq API key in the AI panel first.');
+async function groqChatCompletion(messages, jsonMode=false, webSearch=false){
   const model=$('#aiModel').value||DEFAULT_GROQ_MODEL;
+  if(webSearch&&(!GROQ_WEB_SEARCH_MODELS.includes(model)||jsonMode)){
+    throw new Error('Groq web search requires a supported GPT-OSS model and cannot be combined with JSON mode.');
+  }
   localStorage.setItem('powrflow-groq-model',model);
   const controller=new AbortController();
   const timeout=setTimeout(()=>controller.abort(),60000);
   try{
-    const response=await fetch(GROQ_CHAT_COMPLETIONS_URL,{
+    const response=await fetch(`${GROQ_WORKER_URL}/chat/completions`,{
       method:'POST',
       signal:controller.signal,
-      headers:{'Content-Type':'application/json','Authorization':`Bearer ${key}`},
+      headers:{'Content-Type':'application/json'},
       body:JSON.stringify({
         model,
         messages,
-        temperature:.65,
-        max_tokens:6000,
+        temperature:webSearch?1:.65,
+        max_completion_tokens:webSearch?2048:6000,
+        web_search:webSearch,
         ...(jsonMode?{response_format:{type:'json_object'}}:{})
       })
     });
     let data;
     try{data=await response.json();}catch{data=null;}
-    if(!response.ok)throw new Error(data?.error?.message||`Groq request failed (${response.status})`);
+    if(!response.ok)throw new Error(data?.error?.message||`AI Worker request failed (${response.status})`);
     const text=data?.choices?.[0]?.message?.content?.trim();
     if(!text)throw new Error('Groq returned an empty response.');
     return text;
@@ -1790,6 +1788,7 @@ async function runAiAction(action){
   const requestedName=$('#aiPresentationName').value.trim();
   const slideCount=Math.max(1,Math.min(20,Math.round(Number($('#aiSlideCount').value)||6)));
   const themeName=$('#aiThemeSelect').value;
+  const useWebResearch=$('#aiWebResearch').checked&&action!=='rewrite';
   let instruction='';
   let jsonMode=false;
   if(action==='generate'){
@@ -1798,7 +1797,7 @@ async function runAiAction(action){
 The user-selected visual theme is "${themeName}". Return JSON only with this exact structure:
 {"name":"short memorable presentation name","slides":[{"title":"slide title","layout":"one allowed layout ID","subtitle":"optional subtitle","bullets":["point one","point two"],"body":"optional paragraph","columns":[{"heading":"column heading","bullets":["point"]},{"heading":"column heading","bullets":["point"]}],"metric":"optional metric","statement":"optional statement text","attribution":"optional source","notes":"speaker notes"}]}.
 Allowed layout IDs: title-slide, title-content, section-header, two-content, comparison, title-only, blank, title-picture, content-picture, agenda, statement, number-large.
-Vary the layouts to make the deck visually engaging. Use title-slide for the opening slide, then choose layouts that suit each slide's content. Give every slide a specific title and useful, factual content; provide 3-5 concise bullets or equivalent body/column content on content slides. Use columns for comparison and two-content layouts. Use picture layouts when a visual would help. Never include markdown or extra keys outside the JSON object.`;
+Vary the layouts to make the deck visually engaging. Use title-slide for the opening slide, then choose layouts that suit each slide's content. Give every slide a specific title and useful, factual content; provide 3-5 concise bullets or equivalent body/column content on content slides. Use columns for comparison and two-content layouts. Use picture layouts when a visual would help. Put source URLs or citations for factual claims in speaker notes when research context is supplied. Never include markdown or extra keys outside the JSON object.`;
   }else if(action==='outline'){
     instruction=`Create a concise ${slideCount}-slide presentation outline for: ${prompt||'the selected presentation topic'}. Return exactly one short slide title per line, with no bullets or extra commentary.`;
   }else if(action==='rewrite'){
@@ -1806,13 +1805,28 @@ Vary the layouts to make the deck visually engaging. Use title-slide for the ope
   }else if(action==='notes'){
     instruction=`Write concise, useful speaker notes for this slide:\n${prompt||selected?.text||currentSlide().objects.filter(object=>object.type==='text').map(object=>object.text).filter(Boolean).join('\n')}`;
   }
-  $('#aiStatus').textContent=action==='generate'?'Building your presentation with Groq…':'Generating with Groq…';
+  const systemPrompt='You are Slide Flow, an expert presentation designer. Create clear, accurate, audience-focused presentation content and follow the requested output format exactly.';
+  $('#aiStatus').textContent=useWebResearch&&action==='generate'
+    ?'Researching the web with Groq…'
+    :action==='generate'?'Building your presentation with Groq…':'Generating with Groq…';
   setAiBusy(true);
   try{
-    const text=await groqChatCompletion([
-      {role:'system',content:'You are Slide Flow, an expert presentation designer. Create clear, accurate, audience-focused presentation content and follow the requested output format exactly.'},
+    let messages=[
+      {role:'system',content:systemPrompt},
       {role:'user',content:instruction}
-    ],jsonMode);
+    ];
+    if(useWebResearch&&action==='generate'){
+      const research=await groqChatCompletion([
+        {role:'system',content:'Research factual claims for a presentation. Use browser search and return a concise research brief with key facts, dates, and source URLs or citations. Distinguish verified facts from uncertainty.'},
+        {role:'user',content:`Research this presentation topic for current, accurate facts: ${prompt}`}
+      ],false,true);
+      $('#aiStatus').textContent='Building your presentation from web research…';
+      messages=[
+        {role:'system',content:`${systemPrompt} Use the supplied research context for factual claims. Include relevant source URLs or citations in the speaker notes; do not invent sources.`},
+        {role:'user',content:`${instruction}\n\nResearch context from Groq browser search:\n${research}`}
+      ];
+    }
+    const text=await groqChatCompletion(messages,jsonMode,useWebResearch&&action!=='generate');
     if(action==='generate'){
       const data=parseAiPresentation(text);
       if(data.slides.length!==slideCount)throw new Error(`Groq returned ${data.slides.length} slides instead of ${slideCount}. Try generating again.`);
@@ -1856,16 +1870,7 @@ const savedTheme=localStorage.getItem('powrflow-ui-theme')||'dark';
 if(savedTheme==='dark')document.body.classList.add('dark');
 updateThemeToggle();
 $('#closeAi').onclick=closeAiDrawer;
-$('#saveAiDrawer').onclick=()=>{
-  const key=$('#aiKeyDrawer').value.trim();
-  if(!key){$('#aiStatus').textContent='Enter a Groq API key.';return;}
-  const model=$('#aiModel').value||DEFAULT_GROQ_MODEL;
-  localStorage.setItem('powrflow-groq-api-key',key);
-  localStorage.setItem('powrflow-groq-model',model);
-  $('#aiKeyDrawer').value='';
-  $('#aiStatus').textContent='Groq is configured. Your key is stored in this browser.';
-  toast('Groq settings saved in this browser');
-};
+$('#aiModel').addEventListener('change',()=>localStorage.setItem('powrflow-groq-model',$('#aiModel').value));
 document.querySelectorAll('[data-ai-action]').forEach(button=>button.onclick=()=>runAiAction(button.dataset.aiAction));
 renderAll();
 requestAnimationFrame(() => fitSlide(false));

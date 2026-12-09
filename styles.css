@@ -1047,6 +1047,15 @@ body.dark .selection-toolbar button:hover {
 .ai-drawer-body > input { height: 36px; padding: 0 9px; }
 .ai-drawer-body > textarea { height: 128px; resize: vertical; }
 .ai-drawer-body > label span { margin-left: 4px; color: #8291a3; font-weight: 400; }
+.ai-drawer-body > .ai-research-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 8px 0;
+  color: #aebdcd;
+  font-size: 11px;
+}
+.ai-research-toggle input { margin: 0; accent-color: #68d9cf; }
 .ai-generation-controls {
   display: grid;
   grid-template-columns: 84px minmax(0,1fr);
@@ -1098,6 +1107,7 @@ body:not(.dark) .ai-provider select {
 }
 body:not(.dark) .ai-provider > strong { color: #334455; }
 body:not(.dark) .ai-provider p { color: #66788a; }
+body:not(.dark) .ai-research-toggle { color: #596774; }
 
 .titlebar {
   grid-template-columns: minmax(112px,auto) 30px 30px 30px 30px minmax(120px,1fr) auto auto;
