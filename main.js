@@ -138,7 +138,7 @@ app.innerHTML = `
           <label for="aiThemeSelect">Theme<select id="aiThemeSelect">${Object.keys(presentationThemes).map((name) => `<option value="${name}">${name}</option>`).join('')}</select></label>
         </div>
         <div class="ai-composer-tools">
-          <label class="ai-research-toggle"><input id="aiWebResearch" type="checkbox" checked> Web research</label>
+          <label class="ai-research-toggle"><input id="aiWebResearch" type="checkbox"> Web research</label>
           <label class="ai-research-toggle"><input id="aiUseImages" type="checkbox" checked> Add relevant images</label>
         </div>
         <div class="ai-options">
@@ -1679,6 +1679,7 @@ function updateThemeToggle(){
 
 const GROQ_WORKER_URL=(import.meta.env.VITE_GROQ_WORKER_URL||'https://powerflow.tarakshchoudhary.workers.dev').replace(/\/+$/,'');
 const DEFAULT_GROQ_MODEL='openai/gpt-oss-120b';
+const FALLBACK_GROQ_MODEL='openai/gpt-oss-20b';
 const GROQ_WEB_SEARCH_MODELS=['openai/gpt-oss-120b','openai/gpt-oss-20b'];
 
 function openAiDrawer(){
@@ -1700,8 +1701,7 @@ function closeAiDrawer(){
   $('#shell').classList.remove('ai-open');
 }
 
-async function groqChatCompletion(messages, jsonMode=false, webSearch=false, maxCompletionTokens=6000){
-  const model=DEFAULT_GROQ_MODEL;
+async function groqChatCompletion(messages, jsonMode=false, webSearch=false, maxCompletionTokens=6000, model=DEFAULT_GROQ_MODEL){
   if(webSearch&&(!GROQ_WEB_SEARCH_MODELS.includes(model)||jsonMode)){
     throw new Error('Groq web search requires a supported GPT-OSS model and cannot be combined with JSON mode.');
   }
@@ -1727,8 +1727,12 @@ async function groqChatCompletion(messages, jsonMode=false, webSearch=false, max
     if(!response.ok){
       const providerMessage=String(data?.error?.message||data?.message||'').trim().slice(0,240);
       if(response.status===429){
+        if(model===DEFAULT_GROQ_MODEL){
+          setAiActivity('The main model is temporarily limited. Retrying with the faster backup model…');
+          return groqChatCompletion(messages,jsonMode,webSearch,maxCompletionTokens,FALLBACK_GROQ_MODEL);
+        }
         const retryIn=providerMessage.match(/try again in ([^.]+)\./i)?.[1];
-        throw new Error(`TarakshGPT hit its temporary token limit${retryIn?`; retry in ${retryIn}`:''}. Wait or try fewer slides with Web research turned off.`);
+        throw new Error(`TarakshGPT models are temporarily rate-limited${retryIn?`; retry in ${retryIn}`:''}. Try again after the limit resets${webSearch?' or turn off Web research':''}.`);
       }
       throw new Error(providerMessage||`TarakshGPT request failed (${response.status}).`);
     }

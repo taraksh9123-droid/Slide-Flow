@@ -219,11 +219,12 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); outline
 .section-heading h2, .how-intro h2, .faq-section h2 { margin: 0; font-size: clamp(38px, 5vw, 60px); font-weight: 580; letter-spacing: -.065em; line-height: 1.03; }
 .section-heading h2 span, .how-intro h2 span { color: #9b9cab; }
 .section-heading > p:last-child, .how-intro > p:not(.eyebrow) { max-width: 450px; margin: 19px 0 0; color: var(--muted); font-size: 14px; line-height: 1.75; }
-.feature-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 13px; }
-.feature-card { position: relative; min-height: 255px; grid-column: span 2; overflow: hidden; padding: 22px; border: 1px solid var(--line); border-radius: 14px; background: linear-gradient(145deg, rgba(255,255,255,.035), rgba(255,255,255,.012)); transition: transform .2s ease, border-color .2s ease, background .2s ease; }
+.feature-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 13px; }
+.feature-card { position: relative; display: flex; flex-direction: column; min-height: 255px; grid-column: span 4; overflow: hidden; padding: 22px; border: 1px solid var(--line); border-radius: 14px; background: linear-gradient(145deg, rgba(255,255,255,.035), rgba(255,255,255,.012)); transition: transform .2s ease, border-color .2s ease, background .2s ease; }
 .feature-card:hover { transform: translateY(-3px); border-color: rgba(167,243,208,.32); background: linear-gradient(145deg, rgba(167,243,208,.065), rgba(255,255,255,.015)); }
-.feature-card-large { grid-column: span 3; }
-.feature-card-ai { grid-column: span 3; }
+.feature-card-large { grid-column: span 4; }
+.feature-card-ai { grid-column: span 6; }
+.feature-card:nth-child(4) { grid-column: span 6; }
 .feature-icon { height: 46px; display: flex; align-items: center; margin-bottom: 25px; }
 .icon-layout { position: relative; width: 49px; height: 38px; gap: 4px; padding: 5px; border: 1px solid rgba(167,243,208,.38); border-radius: 7px; }
 .icon-layout span { flex: 1; height: 100%; border-radius: 3px; background: rgba(167,243,208,.25); }
@@ -240,7 +241,7 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); outline
 .icon-notes span:nth-child(3) { width: 34px; opacity: .3; }
 .icon-ai { width: 40px; height: 40px; justify-content: center; border-radius: 12px; background: rgba(183,163,255,.12); color: var(--purple); font-size: 25px; }
 .card-number { margin: 0 0 8px; color: #878a98; font-size: 9px; font-weight: 700; letter-spacing: .13em; }
-.feature-card h3 { margin: 0; color: #f2f1f7; font-size: 18px; font-weight: 600; letter-spacing: -.035em; }
+.feature-card h3 { min-height: 2.4em; margin: 0; color: #f2f1f7; font-size: 18px; font-weight: 600; letter-spacing: -.035em; line-height: 1.2; }
 .feature-card > p:last-child { max-width: 370px; margin: 11px 0 0; color: #9c9eac; font-size: 12px; line-height: 1.75; }
 
 .how-section { display: grid; grid-template-columns: .9fr 1.1fr; gap: 90px; padding: 95px 0 112px; border-top: 1px solid var(--line); }
@@ -285,7 +286,10 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); outline
   .hero-copy { max-width: 700px; padding-bottom: 0; }
   .hero-art { width: min(100%, 700px); justify-self: center; padding: 15px 14px 25px; }
   .hero-index { display: none; }
-  .feature-card { grid-column: span 3; }
+  .feature-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .feature-card, .feature-card-large, .feature-card-ai { grid-column: span 3; }
+  .feature-card:nth-child(4) { grid-column: span 3; }
+  .feature-card:nth-child(5) { grid-column: 2 / span 4; }
   .how-section { grid-template-columns: 1fr 1fr; gap: 45px; }
   .faq-section { gap: 35px; }
 }
@@ -323,6 +327,9 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); outline
   .section-heading h2, .how-intro h2 { font-size: clamp(38px, 10vw, 52px); }
   .feature-grid { grid-template-columns: 1fr; gap: 10px; }
   .feature-card, .feature-card-large, .feature-card-ai { min-height: 0; grid-column: auto; padding: 19px; }
+  .feature-card:nth-child(4) { grid-column: auto; }
+  .feature-card:nth-child(5) { grid-column: auto; }
+  .feature-card h3 { min-height: 0; }
   .feature-icon { margin-bottom: 18px; }
   .how-section { grid-template-columns: 1fr; gap: 33px; padding: 73px 0; }
   .closing-cta { padding: 52px 18px 55px; border-radius: 14px; }
