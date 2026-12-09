@@ -7,9 +7,17 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test:worker": "node --test worker/test/index.test.js"
+    "test:worker": "node --test worker/test/index.test.js worker/test/ai-text-fit.test.js worker/test/ai-prompt-intent.test.js worker/test/ai-image-search.test.js worker/test/pptx-export.test.js"
   },
   "devDependencies": {
     "vite": "^6.0.0"
+  },
+  "dependencies": {
+    "pptxgenjs": "^4.0.1"
+  },
+  "overrides": {
+    "pptxgenjs": {
+      "image-size": "^2.3.0"
+    }
   }
 }

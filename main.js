@@ -1,5 +1,9 @@
 import './styles.css';
 import { PresentationStore } from './store.js';
+import { fitTextFontSize } from './ai-text-fit.js';
+import { isConversationalPrompt } from './ai-prompt-intent.js';
+import { createPresentationPptx } from './pptx-export.js';
+import { searchWikimediaImage } from './ai-image-search.js';
 
 const app = document.querySelector('#app');
 const store = new PresentationStore();
@@ -107,32 +111,41 @@ app.innerHTML = `
   </div>
   <div class="backstage" id="backstage" hidden></div>
   <aside class="ai-drawer" id="aiDrawer" hidden>
-    <div class="ai-drawer-head"><div class="ai-brand"><span class="ai-spark">✦</span><span class="ai-brand-copy"><strong>Slide Flow AI</strong><small>Powered by Groq</small></span></div><button id="closeAi" title="Close AI">×</button></div>
+    <div class="ai-drawer-head"><div class="ai-brand"><span class="ai-spark">✦</span><span class="ai-brand-copy"><strong>Presentation Agent</strong></span></div><button id="closeAi" title="Close AI">×</button></div>
     <div class="ai-drawer-body">
-      <label for="aiPresentationName">Presentation name <span>Optional</span></label>
-      <input id="aiPresentationName" type="text" maxlength="80" placeholder="AI can name it for you">
-      <label for="aiPrompt">Describe the presentation</label>
-      <textarea id="aiPrompt" placeholder="Example: A 6-slide launch plan for a new sustainable skincare brand, for retail partners"></textarea>
-      <label class="ai-research-toggle"><input id="aiWebResearch" type="checkbox" checked> Use web research for current facts</label>
-      <div class="ai-generation-controls">
-        <label for="aiSlideCount">Slides<input id="aiSlideCount" type="number" min="1" max="20" value="6"></label>
-        <label for="aiThemeSelect">Design theme<select id="aiThemeSelect">${Object.keys(presentationThemes).map((name) => `<option value="${name}">${name}</option>`).join('')}</select></label>
+      <div class="ai-chat-history" id="aiChatHistory" aria-live="polite">
+        <section class="ai-summary" aria-live="polite">
+          <strong id="aiSummaryLabel">Agent summary</strong>
+          <p id="aiStatus">Ready. Describe what you want to create or edit.</p>
+        </section>
+        <div class="ai-activity" id="aiActivity" role="status" aria-live="polite" hidden>
+          <span class="ai-activity-indicator" aria-hidden="true"></span>
+          <span id="aiActivityText"></span>
+        </div>
       </div>
-      <button class="ai-generate-button" data-ai-action="generate">✦ Generate full presentation</button>
-      <div class="ai-options">
-        <button data-ai-action="outline">Quick outline</button>
-        <button data-ai-action="rewrite">Rewrite selection</button>
-        <button data-ai-action="notes">Speaker notes</button>
-      </div>
-      <div class="ai-status" id="aiStatus">Connect the Cloudflare AI Worker to generate presentations.</div>
-      <div class="ai-provider">
-        <strong>Cloudflare AI Worker</strong>
-        <p>Groq requests are sent through the configured Cloudflare Worker. Your Groq API key stays on the server.</p>
-        <label for="aiModel">Model</label>
-        <select id="aiModel">
-          <option value="openai/gpt-oss-120b">GPT-OSS 120B (recommended, web search)</option>
-          <option value="openai/gpt-oss-20b">GPT-OSS 20B (faster, web search)</option>
-        </select>
+      <div class="ai-composer">
+        <label class="ai-field-label" for="aiPresentationName">Presentation name <span>Optional</span></label>
+        <input id="aiPresentationName" type="text" maxlength="80" placeholder="AI can name it for you">
+        <label class="ai-field-label ai-prompt-label" for="aiPrompt">Message the presentation agent</label>
+        <div class="ai-prompt-composer">
+          <textarea id="aiPrompt" placeholder="Ask Slide Flow to create or improve a presentation…"></textarea>
+          <button class="ai-send-button" type="button" data-ai-action="generate" title="Generate presentation" aria-label="Send prompt">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-7 7 7-7 7 7"/></svg>
+          </button>
+        </div>
+        <div class="ai-generation-controls">
+          <label for="aiSlideCount">Slides<input id="aiSlideCount" type="number" min="1" max="20" value="6"></label>
+          <label for="aiThemeSelect">Theme<select id="aiThemeSelect">${Object.keys(presentationThemes).map((name) => `<option value="${name}">${name}</option>`).join('')}</select></label>
+        </div>
+        <div class="ai-composer-tools">
+          <label class="ai-research-toggle"><input id="aiWebResearch" type="checkbox" checked> Web research</label>
+          <label class="ai-research-toggle"><input id="aiUseImages" type="checkbox" checked> Add relevant images</label>
+        </div>
+        <div class="ai-options">
+          <button data-ai-action="outline">Outline</button>
+          <button data-ai-action="rewrite">Rewrite selection</button>
+          <button data-ai-action="notes">Speaker notes</button>
+        </div>
       </div>
     </div>
   </aside>
@@ -497,8 +510,9 @@ function renderObject(object) {
     return `<div class="slide-object${selected}" data-id="${object.id}" style="left:${left};top:${top};width:${width};height:${height};${transform}">${html}</div>`;
   }
   if (object.type === 'chart') {
-    const max = Math.max(...object.values);
-    const bars = object.values.map((value, index) => `<div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center"><div style="height:${value / max * 80}%;width:55%;background:${object.color};border-radius:3px 3px 0 0"></div><small>${escapeHTML(object.labels[index] || '')}</small></div>`).join('');
+    const values = Array.isArray(object.values) ? object.values.map(Number).filter(Number.isFinite) : [];
+    const max = Math.max(1, ...values);
+    const bars = values.map((value, index) => `<div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center"><div style="height:${Math.max(0, value) / max * 80}%;width:55%;background:${object.color};border-radius:3px 3px 0 0"></div><small>${escapeHTML(object.labels?.[index] || '')}</small></div>`).join('');
     return `<div class="slide-object${selected}" data-id="${object.id}" style="left:${left};top:${top};width:${width};height:${height};padding:18px;display:flex;flex-direction:column;${transform}"><strong style="text-align:center">${escapeHTML(object.title)}</strong><div style="flex:1;display:flex;gap:8px;align-items:flex-end;border-bottom:1px solid #ccd3dc;padding:12px 8px 0">${bars}</div></div>`;
   }
   if (object.type === 'video') {
@@ -585,7 +599,11 @@ function renderProperties() {
         <div class="property-row"><label>Transition</label><select id="transitionSelect">${['none','fade','push','wipe','split','reveal','flash','cover','uncover','morph'].map(v => `<option value="${v}" ${currentSlide().transition?.type===v?'selected':''}>${v[0].toUpperCase()+v.slice(1)}</option>`).join('')}</select><button id="previewTransition" title="Preview this transition">▶</button></div>
       </div>
       <div class="property-card"><h3>Slide format</h3>
-        <div class="property-row"><label>Size</label><select id="slideSize"><option value="1280x720">Widescreen 16:9</option><option value="1024x768">Standard 4:3</option></select></div>
+        <div class="property-row"><label>Size</label><select id="slideSize">
+          <option value="1280x720" ${store.presentation.width===1280&&store.presentation.height===720?'selected':''}>Widescreen 16:9</option>
+          <option value="1024x768" ${store.presentation.width===1024&&store.presentation.height===768?'selected':''}>Standard 4:3</option>
+          ${!(store.presentation.width===1280&&store.presentation.height===720)&&!(store.presentation.width===1024&&store.presentation.height===768)?`<option value="${store.presentation.width}x${store.presentation.height}" selected>Custom (${store.presentation.width} × ${store.presentation.height})</option>`:''}
+        </select></div>
         <div class="property-row"><label>Notes</label><button id="openNotesBtn" class="wide">Edit notes</button></div>
       </div>`;
   } else {
@@ -615,7 +633,7 @@ function bindProperties() {
   $('#backgroundColor')?.addEventListener('change', (event) => { beforeChange(); currentSlide().background = { type:'solid', color:event.target.value }; currentSlide().customBackground = true; renderAll(); });
   $('#transitionSelect')?.addEventListener('change', (event) => { beforeChange(); currentSlide().transition.type = event.target.value; playSlideTransition(event.target.value); });
   $('#previewTransition')?.addEventListener('click', () => playSlideTransition(currentSlide().transition?.type || 'none'));
-  $('#slideSize')?.addEventListener('change', (event) => { beforeChange(); const [w,h] = event.target.value.split('x').map(Number); store.presentation.width=w; store.presentation.height=h; els.canvas.style.width=`${w}px`; els.canvas.style.height=`${h}px`; els.canvasWrap.style.width=`${w*zoom/100}px`; els.canvasWrap.style.height=`${h*zoom/100}px`; renderAll(); });
+  $('#slideSize')?.addEventListener('change', (event) => { beforeChange(); const [w,h] = event.target.value.split('x').map(Number); store.presentation.width=w; store.presentation.height=h; renderAll(); fitSlide(false); });
   els.properties.querySelectorAll('[data-slide-theme]').forEach((button) => button.addEventListener('click', () => applySlideTheme(button.dataset.slideTheme)));
   $('#openNotesBtn')?.addEventListener('click', () => { $('#notes').classList.remove('collapsed'); els.notesText.focus(); });
   const object = getSelection()[0];
@@ -623,8 +641,8 @@ function bindProperties() {
   const bind = (id, key, transform=(v)=>v) => $(`#${id}`)?.addEventListener('change', (event) => { beforeChange(); object[key]=transform(event.target.value); renderAll(); });
   bind('propFont','fontFamily'); bind('propFontSize','fontSize',Number); bind('propColor','color'); bind('propFill','fill'); bind('propOutline','outline'); bind('propW','w',Number); bind('propH','h',Number); bind('propRotation','rotation',Number); bind('propChartTitle','title'); bind('propChartColor','color');
   $('#alignLeft')?.addEventListener('click', () => { beforeChange(); object.x=40; renderAll(); });
-  $('#alignCenter')?.addEventListener('click', () => { beforeChange(); object.x=(1280-object.w)/2; renderAll(); });
-  $('#alignRight')?.addEventListener('click', () => { beforeChange(); object.x=1280-object.w-40; renderAll(); });
+  $('#alignCenter')?.addEventListener('click', () => { beforeChange(); object.x=(store.presentation.width-object.w)/2; renderAll(); });
+  $('#alignRight')?.addEventListener('click', () => { beforeChange(); object.x=store.presentation.width-object.w-40; renderAll(); });
 }
 
 const ribbonData = {
@@ -1186,20 +1204,34 @@ function renderBackstage(menu){
   const content=$('#backstageContent');if(!content)return;
   els.backstage.querySelectorAll('[data-bmenu]').forEach(b=>b.classList.toggle('active',b.dataset.bmenu===menu));
   if(menu==='new')content.innerHTML=`<h1>New Presentation</h1><div class="backstage-actions"><button class="backstage-action" data-new="blank"><strong>Blank Presentation</strong><span>Start with a clean widescreen slide</span></button><button class="backstage-action" data-new="office"><strong>Office</strong><span>Professional business theme</span></button><button class="backstage-action" data-new="modern"><strong>Modern</strong><span>Clean visual theme</span></button></div>`;
-  else if(menu==='open')content.innerHTML=`<h1>Open</h1><div class="backstage-actions"><button class="backstage-action" id="openFileBtn"><strong>Browse</strong><span>Open a .powr or .json presentation</span></button><button class="backstage-action" id="importPptxBtn"><strong>Import PPTX</strong><span>PPTX parsing is limited; JSON and images are fully supported</span></button></div>`;
+  else if(menu==='open')content.innerHTML=`<h1>Open</h1><div class="backstage-actions"><button class="backstage-action" id="openFileBtn"><strong>Browse</strong><span>Open a .powr or .json presentation</span></button></div>`;
   else if(menu==='save')content.innerHTML=`<h1>Save</h1><div class="backstage-actions"><button class="backstage-action" id="saveBtn"><strong>Save</strong><span>Save an editable .powr file</span></button><button class="backstage-action" id="saveCopyBtn"><strong>Save a Copy</strong><span>Download a separate copy</span></button></div>`;
   else if(menu==='saveAs')content.innerHTML=`<h1>Save As</h1><div class="property-row" style="max-width:500px"><label>File name</label><input id="saveName" value="${store.presentation.name}"></div><button class="backstage-action" id="saveAsBtn" style="margin-top:12px">Save presentation</button>`;
   else if(menu==='recent')content.innerHTML=`<h1>Recent Presentations</h1><div class="backstage-actions"><button class="backstage-action" id="recoverBtn"><strong>Recovered presentation</strong><span>Open the latest local autosave</span></button></div>`;
-  else if(menu==='export')content.innerHTML=`<h1>Export</h1><div class="backstage-actions"><button class="backstage-action" id="exportJson"><strong>Presentation (.powr)</strong><span>Editable presentation file</span></button><button class="backstage-action" id="exportPdf"><strong>PDF</strong><span>Print to PDF with browser dialog</span></button><button class="backstage-action" id="exportHtml"><strong>HTML</strong><span>Standalone slideshow package</span></button><button class="backstage-action" id="exportPng"><strong>PNG / JPEG</strong><span>Save the current slide as an image</span></button></div>`;
+  else if(menu==='export')content.innerHTML=`<h1>Export</h1><div class="backstage-actions"><button class="backstage-action" id="exportPptx"><strong>PowerPoint (.pptx)</strong><span>Editable slides and speaker notes</span></button><button class="backstage-action" id="exportJson"><strong>Presentation (.powr)</strong><span>Editable Slide Flow presentation</span></button><button class="backstage-action" id="exportPdf"><strong>PDF</strong><span>Print to PDF with browser dialog</span></button><button class="backstage-action" id="exportHtml"><strong>HTML</strong><span>Standalone slideshow file</span></button><button class="backstage-action" id="exportPng"><strong>PNG</strong><span>Save the current slide as an image</span></button></div>`;
   else if(menu==='print')content.innerHTML=`<h1>Print</h1><button class="backstage-action" id="printBtn"><strong>Print Presentation</strong><span>Print slides or save as PDF</span></button>`;
   else if(menu==='share')content.innerHTML=`<h1>Share</h1><div class="backstage-actions"><button class="backstage-action" id="shareLink"><strong>Copy share link</strong><span>Copies the current app URL</span></button><button class="backstage-action" id="downloadShare"><strong>Download presentation</strong><span>Send the editable file to another user</span></button></div>`;
   else if(menu==='properties')content.innerHTML=`<h1>Presentation Properties</h1><div class="property-row" style="max-width:500px"><label>Title</label><input id="propertyTitle" value="${store.presentation.name}"></div><div class="property-row" style="max-width:500px"><label>Created</label><input value="${new Date(store.presentation.createdAt).toLocaleString()}\" readonly></div><div class="property-row" style="max-width:500px"><label>Updated</label><input value="${new Date(store.presentation.updatedAt).toLocaleString()}\" readonly></div>`;
-  else if(menu==='settings')content.innerHTML=`<h1>Settings</h1><div class="property-card" style="max-width:600px"><h3>Appearance</h3><div class="property-row"><label>Theme</label><select id="uiTheme"><option value="light" ${document.body.classList.contains('dark')?'':'selected'}>Light</option><option value="dark" ${document.body.classList.contains('dark')?'selected':''}>Dark</option></select></div><div class="property-row"><label>Autosave</label><select id="autosaveInterval"><option>700 ms</option><option>5 seconds</option><option>30 seconds</option></select></div><div class="property-row"><label>Default font</label><select><option>Aptos</option><option>Arial</option><option>Calibri</option></select></div></div><div class="property-card" style="max-width:600px"><h3>AI Assistant</h3><p>AI requests are securely routed through the configured Cloudflare Worker. The provider key is managed server-side.</p></div>`;
+  else if(menu==='settings')content.innerHTML=`<h1>Settings</h1><div class="property-card" style="max-width:600px"><h3>Appearance</h3><div class="property-row"><label>Theme</label><select id="uiTheme"><option value="light" ${document.body.classList.contains('dark')?'':'selected'}>Light</option><option value="dark" ${document.body.classList.contains('dark')?'selected':''}>Dark</option></select></div><div class="property-row"><label>Autosave</label><select id="autosaveInterval"><option>700 ms</option><option>5 seconds</option><option>30 seconds</option></select></div><div class="property-row"><label>Default font</label><select><option>Aptos</option><option>Arial</option><option>Calibri</option></select></div></div><div class="property-card" style="max-width:600px"><h3>TarakshGPT</h3><p>Your presentation assistant. Provider credentials are managed securely.</p></div>`;
   bindBackstage(menu);
 }
 
 function downloadBlob(blob, filename) {
-  const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  if (!(blob instanceof Blob)) throw new Error('The export did not produce a downloadable file.');
+  const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;a.hidden=true;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+async function exportPptx(){
+  try {
+    toast('Preparing PowerPoint file…');
+    const pptx=await createPresentationPptx(store.presentation);
+    const blob=await pptx.write({outputType:'blob'});
+    const filename=`${store.presentation.name||'Presentation'}.pptx`;
+    downloadBlob(blob,filename);
+    toast('PowerPoint download started');
+  } catch(error) {
+    console.error('PowerPoint export failed',error);
+    toast(`PowerPoint export failed: ${error.message}`);
+  }
 }
 function savePresentation(rename=false){
   const name=rename?$('#saveName')?.value?.trim():store.presentation.name;
@@ -1226,12 +1258,12 @@ function bindBackstage(menu){
     closeBackstage();renderAll();
   });
   $('#openFileBtn')?.addEventListener('click',()=>$('#openInput').click());
-  $('#importPptxBtn')?.addEventListener('click',()=>toast('PPTX import is limited. Use a .powr export or import images and PDF references.'));
   $('#saveBtn')?.addEventListener('click',()=>savePresentation());
   $('#saveCopyBtn')?.addEventListener('click',()=>savePresentation());
   $('#saveAsBtn')?.addEventListener('click',()=>savePresentation(true));
   $('#recoverBtn')?.addEventListener('click',()=>{const recovered=store.loadRecovery();if(!recovered){toast('No recovery copy found');return;}beforeChange();store.presentation=recovered;closeBackstage();renderAll();toast('Recovered presentation opened');});
   $('#exportJson')?.addEventListener('click',()=>savePresentation());
+  $('#exportPptx')?.addEventListener('click',exportPptx);
   $('#exportPdf')?.addEventListener('click',()=>{closeBackstage();setTimeout(()=>window.print(),100);});
   $('#exportHtml')?.addEventListener('click',exportHTML);
   $('#exportPng')?.addEventListener('click',exportCurrentImage);
@@ -1244,27 +1276,106 @@ function bindBackstage(menu){
 function contentHandlers(){}
 
 function exportHTML(){
+  const slideWidth=store.presentation.width||1280;
+  const slideHeight=store.presentation.height||720;
   const slides=store.presentation.slides.map((slide,index)=>{
     const objects=slide.objects.map((object)=>{
-      if(object.type==='text')return `<div style="position:absolute;left:${object.x/1280*100}%;top:${object.y/720*100}%;width:${object.w/1280*100}%;height:${object.h/720*100}%;font-size:${object.fontSize||24}px;color:${object.color||'#222'};text-align:${object.align||'left'}">${escapeHTML(object.text)}</div>`;
-      if(object.type==='image')return `<img src="${object.src}" style="position:absolute;left:${object.x/1280*100}%;top:${object.y/720*100}%;width:${object.w/1280*100}%;height:${object.h/720*100}%;object-fit:contain">`;
-      if(object.type==='shape')return `<div style="position:absolute;left:${object.x/1280*100}%;top:${object.y/720*100}%;width:${object.w/1280*100}%;height:${object.h/720*100}%;background:${object.fill||'#4472c4'}"></div>`;
+      const position=`left:${object.x/slideWidth*100}%;top:${object.y/slideHeight*100}%;width:${object.w/slideWidth*100}%;height:${object.h/slideHeight*100}%;`;
+      if(object.type==='text')return `<div style="position:absolute;${position}font-size:${object.fontSize||24}px;color:${object.color||'#222'};text-align:${object.align||'left'};font-weight:${object.bold?'700':'400'};white-space:pre-wrap">${escapeHTML(object.text)}</div>`;
+      if(object.type==='image')return `<img src="${object.src}" alt="${escapeHTML(object.alt||'')}" style="position:absolute;${position}object-fit:${object.fit||'contain'}">`;
+      if(object.type==='shape')return `<div style="position:absolute;${position}background:${object.fill||'#4472c4'}"></div>`;
       return '';
     }).join('');
     return `<section class="slide ${index===0?'active':''}" style="background:${slide.background?.color||'#fff'}">${objects}</section>`;
   }).join('');
-  const html=`<!doctype html><html><head><meta charset="utf-8"><style>*{box-sizing:border-box}body{margin:0;background:#111;overflow:hidden}.slide{position:absolute;inset:0;display:none}.slide.active{display:block}.slide{aspect-ratio:16/9}.slide>*{box-sizing:border-box}</style></head><body>${slides}<script>let i=0,s=[...document.querySelectorAll('.slide')];addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key===' '){s[i].classList.remove('active');i=Math.min(i+1,s.length-1);s[i].classList.add('active')}if(e.key==='ArrowLeft'||e.key==='Escape'){s[i].classList.remove('active');i=Math.max(i-1,0);s[i].classList.add('active')}});<\\/script></body></html>`;
+  const html=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:0;background:#111;overflow:hidden}.slide{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(100vw,${slideWidth/slideHeight*100}vh);aspect-ratio:${slideWidth}/${slideHeight};display:none;overflow:hidden}.slide.active{display:block}</style></head><body>${slides}<script>let i=0,s=[...document.querySelectorAll('.slide')];addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key===' '){s[i].classList.remove('active');i=Math.min(i+1,s.length-1);s[i].classList.add('active')}if(e.key==='ArrowLeft'||e.key==='Escape'){s[i].classList.remove('active');i=Math.max(i-1,0);s[i].classList.add('active')}});<\\/script></body></html>`;
   downloadBlob(new Blob([html],{type:'text/html'}),`${store.presentation.name}.html`);toast('HTML presentation exported');
 }
 async function exportCurrentImage(){
-  const canvas=document.createElement('canvas');canvas.width=1280;canvas.height=720;const ctx=canvas.getContext('2d');
-  ctx.fillStyle=currentSlide().background?.color||'#fff';ctx.fillRect(0,0,1280,720);
-  currentSlide().objects.forEach((object)=>{
-    ctx.save();ctx.translate(object.x+object.w/2,object.y+object.h/2);ctx.rotate((object.rotation||0)*Math.PI/180);ctx.translate(-(object.x+object.w/2),-(object.y+object.h/2));
-    if(object.type==='shape'||object.type==='text'){ctx.fillStyle=object.fill||object.color||'#4472c4';ctx.textAlign=object.align||'left';ctx.font=`${object.bold?'bold ':''}${object.fontSize||24}px ${object.fontFamily||'Arial'}`;if(object.type==='text')ctx.fillText(object.text,object.x,object.y+(object.fontSize||24));else ctx.fillRect(object.x,object.y,object.w,object.h);}
-    ctx.restore();
-  });
-  canvas.toBlob((blob)=>downloadBlob(blob,`${store.presentation.name}-slide-${(store.presentation.currentIndex||0)+1}.png`),'image/png');toast('Current slide exported as PNG');
+  try {
+    const width=store.presentation.width||1280;
+    const height=store.presentation.height||720;
+    const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;const ctx=canvas.getContext('2d');
+    if(!ctx)throw new Error('Canvas rendering is unavailable.');
+    const slide=currentSlide();
+    ctx.fillStyle=slide.background?.color||'#fff';ctx.fillRect(0,0,width,height);
+    if(slide.background?.type==='image'&&slide.background.src){
+      const background=new Image();
+      await new Promise((resolve,reject)=>{background.onload=resolve;background.onerror=()=>reject(new Error('The slide background image could not be loaded.'));background.src=slide.background.src;});
+      ctx.drawImage(background,0,0,width,height);
+    }
+    for(const object of slide.objects){
+      ctx.save();ctx.translate(object.x+object.w/2,object.y+object.h/2);ctx.rotate((object.rotation||0)*Math.PI/180);ctx.translate(-(object.x+object.w/2),-(object.y+object.h/2));
+      if(object.type==='shape'){ctx.fillStyle=object.fill||'#4472c4';ctx.fillRect(object.x,object.y,object.w,object.h);}
+      if(object.type==='text'){
+        ctx.fillStyle=object.color||'#222';ctx.textAlign=object.align||'left';ctx.textBaseline='top';ctx.font=`${object.bold?'bold ':''}${object.fontSize||24}px ${object.fontFamily||'Arial'}`;
+        const lineHeight=(object.fontSize||24)*1.2;
+        const textX=object.align==='center'?object.x+object.w/2:object.align==='right'?object.x+object.w:object.x;
+        const lines=String(object.text||'').split('\n');
+        let lineY=object.y;
+        for(const paragraph of lines){
+          const words=paragraph.split(/\s+/);let line='';
+          for(const word of words){
+            const next=line?`${line} ${word}`:word;
+            if(line&&ctx.measureText(next).width>object.w){ctx.fillText(line,textX,lineY,object.w);line=word;lineY+=lineHeight;}
+            else line=next;
+          }
+          if(line)ctx.fillText(line,textX,lineY,object.w);
+          lineY+=lineHeight;
+          if(lineY>object.y+object.h)break;
+        }
+      }
+      if(object.type==='image'&&object.src){
+        const image=new Image();
+        await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error('An image could not be loaded for PNG export.'));image.src=object.src;});
+        const scale=object.fit==='cover'?Math.max(object.w/image.naturalWidth,object.h/image.naturalHeight):Math.min(object.w/image.naturalWidth,object.h/image.naturalHeight);
+        const drawW=image.naturalWidth*scale,drawH=image.naturalHeight*scale;
+        const drawX=object.x+(object.w-drawW)/2,drawY=object.y+(object.h-drawH)/2;
+        ctx.save();ctx.beginPath();ctx.rect(object.x,object.y,object.w,object.h);ctx.clip();ctx.drawImage(image,drawX,drawY,drawW,drawH);ctx.restore();
+      }
+      if(object.type==='picturePlaceholder'){
+        ctx.fillStyle='#f3f6f9';ctx.fillRect(object.x,object.y,object.w,object.h);
+        ctx.strokeStyle='#829bb1';ctx.setLineDash([8,6]);ctx.strokeRect(object.x,object.y,object.w,object.h);ctx.setLineDash([]);
+        ctx.fillStyle='#486176';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='18px Arial';
+        ctx.fillText('Add a picture',object.x+object.w/2,object.y+object.h/2,object.w-16);
+      }
+      if(object.type==='video'||object.type==='audio'){
+        ctx.fillStyle=object.type==='video'?'#202020':'#f2f4f7';ctx.fillRect(object.x,object.y,object.w,object.h);
+        ctx.fillStyle=object.type==='video'?'#fff':'#3e4d5e';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='18px Arial';
+        ctx.fillText(object.type==='video'?'Video':'Audio',object.x+object.w/2,object.y+object.h/2,object.w-16);
+      }
+      if(object.type==='table'){
+        const rows=Math.max(1,Number(object.rows)||1),cols=Math.max(1,Number(object.cols)||1),cellW=object.w/cols,cellH=object.h/rows;
+        for(let row=0;row<rows;row++)for(let col=0;col<cols;col++){
+          const x=object.x+col*cellW,y=object.y+row*cellH;
+          ctx.fillStyle=row===0?(object.headerFill||'#4472c4'):(object.fill||'#fff');ctx.fillRect(x,y,cellW,cellH);
+          ctx.strokeStyle=object.border||'#b8c2cf';ctx.strokeRect(x,y,cellW,cellH);
+          ctx.fillStyle=row===0?'#fff':object.textColor||'#222';ctx.font=`${row===0?'bold ':''}${Math.max(10,Math.min(18,cellH*.28))}px Arial`;ctx.textAlign='left';ctx.textBaseline='middle';
+          ctx.fillText(String(object.data?.[row]?.[col]||''),x+5,y+cellH/2,Math.max(0,cellW-10));
+        }
+      }
+      if(object.type==='chart'){
+        const values=Array.isArray(object.values)?object.values.map(Number).filter(Number.isFinite):[];
+        const max=Math.max(1,...values),slot=object.w/Math.max(values.length,1),base=object.y+object.h*.82;
+        ctx.fillStyle=object.color||'#4472c4';ctx.font='bold 20px Arial';ctx.textAlign='center';ctx.fillText(object.title||'Chart',object.x+object.w/2,object.y+4,object.w);
+        values.forEach((value,index)=>{
+          const barH=Math.max(0,value)/max*object.h*.58;
+          ctx.fillRect(object.x+index*slot+slot*.225,base-barH,slot*.55,barH);
+          ctx.fillStyle='#333';ctx.font='12px Arial';ctx.fillText(String(object.labels?.[index]||''),object.x+index*slot,base+4,slot);
+          ctx.fillStyle=object.color||'#4472c4';
+        });
+      }
+      ctx.restore();
+    }
+    canvas.toBlob((blob)=>{
+      if(!blob){toast('PNG export failed: the browser could not encode the slide');return;}
+      try { downloadBlob(blob,`${store.presentation.name}-slide-${(store.presentation.currentIndex||0)+1}.png`);toast('Current slide exported as PNG'); }
+      catch(error){console.error('PNG export failed',error);toast(`PNG export failed: ${error.message}`);}
+    },'image/png');
+  } catch(error) {
+    console.error('PNG export failed',error);
+    toast(`PNG export failed: ${error.message}`);
+  }
 }
 
 function startSlideshow(startIndex=0){
@@ -1574,26 +1685,28 @@ function openAiDrawer(){
   const drawer=$('#aiDrawer');
   drawer.hidden=false;
   drawer.classList.add('open');
-  const savedModel=localStorage.getItem('powrflow-groq-model');
-  $('#aiModel').value=[...$('#aiModel').options].some(option=>option.value===savedModel)?savedModel:DEFAULT_GROQ_MODEL;
+  $('#shell').classList.add('ai-open');
   $('#aiPresentationName').value='';
   $('#aiThemeSelect').value=presentationThemes[store.presentation.theme.name]?store.presentation.theme.name:'Office';
-  $('#aiStatus').textContent='Cloudflare AI Worker is configured. Describe your presentation and generate it.';
-  $('#aiPrompt').focus();
+  $('#aiSummaryLabel').textContent='Agent summary';
+  $('#aiStatus').textContent='Ready. Describe a presentation or ask for an edit.';
+  setAiActivity('');
+  $('#aiPrompt').focus({preventScroll:true});
+  $('#aiChatHistory').scrollTop=0;
 }
 function closeAiDrawer(){
   $('#aiDrawer').classList.remove('open');
   $('#aiDrawer').hidden=true;
+  $('#shell').classList.remove('ai-open');
 }
 
-async function groqChatCompletion(messages, jsonMode=false, webSearch=false){
-  const model=$('#aiModel').value||DEFAULT_GROQ_MODEL;
+async function groqChatCompletion(messages, jsonMode=false, webSearch=false, maxCompletionTokens=6000){
+  const model=DEFAULT_GROQ_MODEL;
   if(webSearch&&(!GROQ_WEB_SEARCH_MODELS.includes(model)||jsonMode)){
     throw new Error('Groq web search requires a supported GPT-OSS model and cannot be combined with JSON mode.');
   }
-  localStorage.setItem('powrflow-groq-model',model);
   const controller=new AbortController();
-  const timeout=setTimeout(()=>controller.abort(),60000);
+  const timeout=setTimeout(()=>controller.abort(),120000);
   try{
     const response=await fetch(`${GROQ_WORKER_URL}/chat/completions`,{
       method:'POST',
@@ -1603,19 +1716,33 @@ async function groqChatCompletion(messages, jsonMode=false, webSearch=false){
         model,
         messages,
         temperature:webSearch?1:.65,
-        max_completion_tokens:webSearch?2048:6000,
+        max_completion_tokens:Math.min(webSearch?2048:6000,maxCompletionTokens),
         web_search:webSearch,
         ...(jsonMode?{response_format:{type:'json_object'}}:{})
       })
     });
+    const responseText=await response.text();
     let data;
-    try{data=await response.json();}catch{data=null;}
-    if(!response.ok)throw new Error(data?.error?.message||`AI Worker request failed (${response.status})`);
-    const text=data?.choices?.[0]?.message?.content?.trim();
-    if(!text)throw new Error('Groq returned an empty response.');
+    try{data=JSON.parse(responseText);}catch{data=null;}
+    if(!response.ok){
+      const providerMessage=String(data?.error?.message||data?.message||'').trim().slice(0,240);
+      if(response.status===429){
+        const retryIn=providerMessage.match(/try again in ([^.]+)\./i)?.[1];
+        throw new Error(`TarakshGPT hit its temporary token limit${retryIn?`; retry in ${retryIn}`:''}. Wait or try fewer slides with Web research turned off.`);
+      }
+      throw new Error(providerMessage||`TarakshGPT request failed (${response.status}).`);
+    }
+    const choice=data?.choices?.[0];
+    const message=choice?.message;
+    const text=typeof message?.content==='string'?message.content.trim():'';
+    if(!text){
+      const finishReason=choice?.finish_reason?` (finish reason: ${choice.finish_reason})`:'';
+      const nextStep=webSearch?' Turn off Web research and retry.':' Please try again.';
+      throw new Error(`TarakshGPT returned no final text${finishReason}.${nextStep}`);
+    }
     return text;
   }catch(error){
-    if(error.name==='AbortError')throw new Error('Groq request timed out. Try again with fewer slides.');
+    if(error.name==='AbortError')throw new Error('TarakshGPT request timed out after 2 minutes. Try again with fewer slides or turn off web research.');
     throw error;
   }finally{
     clearTimeout(timeout);
@@ -1625,13 +1752,22 @@ async function groqChatCompletion(messages, jsonMode=false, webSearch=false){
 function parseAiPresentation(text){
   const json=text.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
   let result;
-  try{result=JSON.parse(json);}catch{throw new Error('Groq returned invalid presentation data. Try generating again.');}
+  try{result=JSON.parse(json);}catch{throw new Error('TarakshGPT returned invalid presentation data. Try generating again.');}
   if(!result||!Array.isArray(result.slides)||result.slides.length<1||result.slides.length>20){
-    throw new Error('Groq must return between 1 and 20 slides.');
+    throw new Error('TarakshGPT must return between 1 and 20 slides.');
   }
   result.slides.forEach((slide,index)=>{
     if(!slide||typeof slide.title!=='string'||!slide.title.trim()){
       throw new Error(`Slide ${index+1} is missing a title. Try generating again.`);
+    }
+    const hasBody=Boolean(
+      aiStringArray(slide.bullets).length
+      ||[slide.body,slide.content,slide.metric,slide.attribution].some(value=>typeof value==='string'&&value.trim())
+      ||(typeof slide.statement==='string'&&slide.statement.trim()!==slide.title.trim())
+      ||(Array.isArray(slide.columns)&&slide.columns.some(column=>aiStringArray(column?.bullets||column?.content).length))
+    );
+    if(index>0&&!hasBody){
+      throw new Error(`Slide ${index+1} is missing visible body content. Your current presentation was kept; try generating again with fewer slides.`);
     }
   });
   return result;
@@ -1659,13 +1795,44 @@ function aiStringArray(value){
 
 function slideBulletText(slide){
   const bullets=aiStringArray(slide.bullets);
-  if(bullets.length)return bullets.slice(0,8).map(item=>`• ${item}`).join('\n');
+  if(bullets.length)return bullets.slice(0,5).map(item=>`• ${item.slice(0,150)}`).join('\n');
+  if(Array.isArray(slide.columns)){
+    const columns=slide.columns.slice(0,2).map(column=>{
+      const heading=aiTextValue(column?.heading);
+      const points=aiStringArray(column?.bullets||column?.content).slice(0,2).map(item=>`• ${item.slice(0,120)}`);
+      return [heading,...points].filter(Boolean).join('\n');
+    }).filter(Boolean);
+    if(columns.length)return columns.join('\n\n');
+  }
   const body=cleanAiText(slide.body||slide.content);
-  return Array.isArray(body)?body.join('\n'):body;
+  if(body)return (Array.isArray(body)?body.join('\n'):body).slice(0,1200);
+  const statement=aiTextValue(slide.statement);
+  return statement===aiTextValue(slide.title)?'':statement.slice(0,1200);
+}
+
+let aiTextMeasureContext;
+function fitGeneratedText(object){
+  if(!aiTextMeasureContext)aiTextMeasureContext=document.createElement('canvas').getContext('2d');
+  if(!aiTextMeasureContext)return;
+  const role=object.layoutRole||'content';
+  const minFontSize=role==='title'?22:role==='metric'?30:role.startsWith('heading')?18:14;
+  const fontFamily=`${JSON.stringify(object.fontFamily||'Aptos')}, sans-serif`;
+  const weight=object.bold?700:400;
+  object.fontSize=fitTextFontSize(
+    object.text,
+    object.w-18,
+    object.h-18,
+    object.fontSize||24,
+    Math.min(object.fontSize||24,minFontSize),
+    (text,size)=>{
+      aiTextMeasureContext.font=`${weight} ${size}px ${fontFamily}`;
+      return aiTextMeasureContext.measureText(text).width;
+    }
+  );
 }
 
 function buildAiSlide(data,index,theme,themeName){
-  const title=data.title.trim().slice(0,140);
+  const title=data.title.trim().slice(0,100);
   const layout=slideLayouts.find(item=>item.id===data.layout)
     ||slideLayouts.find(item=>item.name.toLowerCase()===String(data.layout||'').toLowerCase())
     ||slideLayouts.find(item=>item.id===(index===0?'title-slide':'title-content'));
@@ -1682,7 +1849,10 @@ function buildAiSlide(data,index,theme,themeName){
     section:'',
     background:{type:'solid',color:theme.background},
     transition:{type:'none',duration:.5,advanceOnClick:true,advanceAfter:0},
-    notes:typeof data.notes==='string'?data.notes.slice(0,2000):'',
+    notes:[
+      typeof data.notes==='string'?data.notes.slice(0,2000):'',
+      data.imageAsset?`Image credit: ${[data.imageAsset.title,data.imageAsset.artist,data.imageAsset.license].filter(Boolean).join(' — ')}. Source: ${data.imageAsset.source}`:''
+    ].filter(Boolean).join('\n\n'),
     objects:[]
   };
   const textForSlot=(slot)=>{
@@ -1693,11 +1863,11 @@ function buildAiSlide(data,index,theme,themeName){
     if(slot.role==='heading-right')return aiTextValue(columns[1]?.heading)||'Takeaways';
     if(slot.role==='content-left'){
       const items=aiStringArray(columns[0]?.bullets||columns[0]?.content);
-      return (items.length?items:bullets.slice(0,Math.ceil(bullets.length/2))).map(item=>`• ${item}`).join('\n')||body||' ';
+      return (items.length?items.slice(0,5):bullets.slice(0,Math.ceil(bullets.length/2))).map(item=>`• ${item.slice(0,150)}`).join('\n')||body||' ';
     }
     if(slot.role==='content-right'){
       const items=aiStringArray(columns[1]?.bullets||columns[1]?.content);
-      return (items.length?items:bullets.slice(Math.ceil(bullets.length/2))).map(item=>`• ${item}`).join('\n')||' ';
+      return (items.length?items.slice(0,5):bullets.slice(Math.ceil(bullets.length/2))).map(item=>`• ${item.slice(0,150)}`).join('\n')||' ';
     }
     if(slot.role==='content')return body||aiTextValue(data.subtitle)||' ';
     return body||aiTextValue(data.subtitle)||' ';
@@ -1713,13 +1883,15 @@ function buildAiSlide(data,index,theme,themeName){
     ));
   });
   layout.pictures.forEach(slot=>{
+    const image=data.imageAsset;
     slide.objects.push({
       id:crypto.randomUUID(),
-      type:'picturePlaceholder',
+      type:image?'image':'picturePlaceholder',
       x:Math.round(slot.x*store.presentation.width),
       y:Math.round(slot.y*store.presentation.height),
       w:Math.round(slot.w*store.presentation.width),
       h:Math.round(slot.h*store.presentation.height),
+      ...(image?{src:image.src,alt:image.alt||title,source:image.source,fit:'cover'}:{}),
       rotation:0,
       animation:null
     });
@@ -1747,6 +1919,7 @@ function buildAiSlide(data,index,theme,themeName){
       fontFamily:theme.font,color:theme.text,align:'center',rotation:0,animation:null
     });
   }
+  slide.objects.filter(object=>object.type==='text').forEach(fitGeneratedText);
   slide.objects.unshift({
     id:crypto.randomUUID(),type:'shape',shape:'rectangle',
     x:0,y:0,w:store.presentation.width,h:12,
@@ -1756,6 +1929,48 @@ function buildAiSlide(data,index,theme,themeName){
   slide.objects[0].fill=theme.palette[index%theme.palette.length];
   slide.objects[0].outline=slide.objects[0].fill;
   return slide;
+}
+
+function aiSlideHasPictureLayout(slide){
+  const layout=slideLayouts.find(item=>item.id===slide.layout)
+    ||slideLayouts.find(item=>item.name.toLowerCase()===String(slide.layout||'').toLowerCase());
+  return Boolean(layout?.pictures.length);
+}
+
+async function addAiImageAssets(slides){
+  const preferred=slides.map((slide,index)=>({slide,index}))
+    .filter(({slide})=>aiSlideHasPictureLayout(slide)||aiTextValue(slide.imageQuery))
+    .map(({index})=>index);
+  const selected=preferred.slice(0,4);
+  const minimum=Math.min(slides.length,2);
+  for(let index=0;selected.length<minimum&&index<slides.length;index++){
+    if(!selected.includes(index))selected.push(index);
+  }
+  preferred.filter(index=>!selected.includes(index)).forEach(index=>{
+    slides[index].layout=index===0?'title-slide':'title-content';
+  });
+  const results=await Promise.all(selected.map(async(index)=>{
+    const slide=slides[index];
+    if(!aiSlideHasPictureLayout(slide))slide.layout=index===0?'title-picture':'content-picture';
+    const query=aiTextValue(slide.imageQuery)||slide.title;
+    try{
+      const image=await searchWikimediaImage(query);
+      return {index,image,error:image?null:new Error('No matching openly licensed image was found.')};
+    }catch(error){
+      return {index,image:null,error};
+    }
+  }));
+  const failures=[];
+  let added=0;
+  results.forEach(({index,image,error})=>{
+    if(image){
+      slides[index].imageAsset=image;
+      added++;
+    }else{
+      failures.push(`Slide ${index+1}: ${error.message}`);
+    }
+  });
+  return {added,failures};
 }
 
 function createAiPresentation(data,prompt,requestedName,themeName){
@@ -1770,11 +1985,38 @@ function createAiPresentation(data,prompt,requestedName,themeName){
   return presentation;
 }
 
-function setAiBusy(isBusy){
+let aiActionBusy=false;
+let aiActivityTimer=null;
+let aiActivityStartedAt=0;
+let aiCurrentActivity='';
+
+function setAiActivity(message){
+  aiCurrentActivity=message;
+  const activity=$('#aiActivity');
+  activity.hidden=!message;
+  $('#aiActivityText').textContent=message;
+  if(message&&aiActionBusy)$('#aiStatus').textContent=message;
+}
+
+function setAiBusy(isBusy,activity=''){
   document.querySelectorAll('[data-ai-action]').forEach(button=>{button.disabled=isBusy;});
+  clearInterval(aiActivityTimer);
+  if(isBusy){
+    aiActivityStartedAt=Date.now();
+    setAiActivity(activity);
+    aiActivityTimer=setInterval(()=>{
+      if(!aiCurrentActivity)return;
+      const elapsed=Math.floor((Date.now()-aiActivityStartedAt)/1000);
+      if(elapsed>=10)$('#aiActivityText').textContent=`${aiCurrentActivity} · ${elapsed}s`;
+    },1000);
+  }else{
+    aiActivityStartedAt=0;
+    setAiActivity('');
+  }
 }
 
 async function runAiAction(action){
+  if(aiActionBusy)return;
   const prompt=$('#aiPrompt').value.trim();
   const selected=getSelection().find(object=>object.type==='text');
   if(action==='generate'&&!prompt){
@@ -1785,19 +2027,41 @@ async function runAiAction(action){
     $('#aiStatus').textContent='Select a text box or enter text to rewrite.';
     return;
   }
+  if(action==='generate'&&isConversationalPrompt(prompt)){
+    aiActionBusy=true;
+    $('#aiSummaryLabel').textContent='Agent response';
+    setAiBusy(true,'Thinking through your message…');
+    try{
+      const reply=await groqChatCompletion([
+        {role:'system',content:'You are Slide Flow, a friendly conversational presentation assistant. Reply naturally to greetings and general questions in 1-3 concise sentences. Help with slide creation when relevant, but do not claim to have edited or generated a presentation unless you actually did. Do not output JSON unless explicitly requested. Do not reveal private chain-of-thought; if asked about your approach, give a short high-level summary.'},
+        {role:'user',content:prompt}
+      ],false,false,512);
+      $('#aiStatus').textContent=reply;
+      $('#aiPrompt').value='';
+      $('#aiPrompt').focus({preventScroll:true});
+    }catch(error){
+      $('#aiStatus').textContent=`I couldn't respond: ${error.message}`;
+    }finally{
+      aiActionBusy=false;
+      setAiBusy(false);
+    }
+    return;
+  }
+  $('#aiSummaryLabel').textContent='Agent summary';
   const requestedName=$('#aiPresentationName').value.trim();
   const slideCount=Math.max(1,Math.min(20,Math.round(Number($('#aiSlideCount').value)||6)));
   const themeName=$('#aiThemeSelect').value;
-  const useWebResearch=$('#aiWebResearch').checked&&action!=='rewrite';
+  const useWebResearch=$('#aiWebResearch').checked&&action==='generate';
+  const useImages=$('#aiUseImages').checked&&action==='generate';
   let instruction='';
   let jsonMode=false;
   if(action==='generate'){
     jsonMode=true;
     instruction=`Create exactly ${slideCount} complete, polished slides about this request: "${prompt}".
 The user-selected visual theme is "${themeName}". Return JSON only with this exact structure:
-{"name":"short memorable presentation name","slides":[{"title":"slide title","layout":"one allowed layout ID","subtitle":"optional subtitle","bullets":["point one","point two"],"body":"optional paragraph","columns":[{"heading":"column heading","bullets":["point"]},{"heading":"column heading","bullets":["point"]}],"metric":"optional metric","statement":"optional statement text","attribution":"optional source","notes":"speaker notes"}]}.
+{"name":"short memorable presentation name","slides":[{"title":"short slide title","layout":"one allowed layout ID","subtitle":"optional subtitle","bullets":["point one","point two"],"body":"optional paragraph","columns":[{"heading":"column heading","bullets":["point"]},{"heading":"column heading","bullets":["point"]}],"metric":"optional metric","statement":"optional statement text","attribution":"optional source","imageQuery":"short search terms for a real relevant image","notes":"speaker notes"}]}.
 Allowed layout IDs: title-slide, title-content, section-header, two-content, comparison, title-only, blank, title-picture, content-picture, agenda, statement, number-large.
-Vary the layouts to make the deck visually engaging. Use title-slide for the opening slide, then choose layouts that suit each slide's content. Give every slide a specific title and useful, factual content; provide 3-5 concise bullets or equivalent body/column content on content slides. Use columns for comparison and two-content layouts. Use picture layouts when a visual would help. Put source URLs or citations for factual claims in speaker notes when research context is supplied. Never include markdown or extra keys outside the JSON object.`;
+Vary the layouts to make the deck visually engaging. Use title-slide for the opening slide, then choose layouts that suit each slide's content. Keep titles to 3-7 words. Give every slide after the opening a visible body with 3-5 concise bullets or an equivalent paragraph/column; never return a title-only content slide. Use columns for comparison and two-content layouts. ${useImages?'Use picture layouts on 2-4 slides and provide specific imageQuery search terms for each; never invent image URLs.':'Do not use picture layouts or request images.'} Put source URLs or citations for factual claims in speaker notes when research context is supplied. Never include markdown or extra keys outside the JSON object.`;
   }else if(action==='outline'){
     instruction=`Create a concise ${slideCount}-slide presentation outline for: ${prompt||'the selected presentation topic'}. Return exactly one short slide title per line, with no bullets or extra commentary.`;
   }else if(action==='rewrite'){
@@ -1805,11 +2069,16 @@ Vary the layouts to make the deck visually engaging. Use title-slide for the ope
   }else if(action==='notes'){
     instruction=`Write concise, useful speaker notes for this slide:\n${prompt||selected?.text||currentSlide().objects.filter(object=>object.type==='text').map(object=>object.text).filter(Boolean).join('\n')}`;
   }
-  const systemPrompt='You are Slide Flow, an expert presentation designer. Create clear, accurate, audience-focused presentation content and follow the requested output format exactly.';
-  $('#aiStatus').textContent=useWebResearch&&action==='generate'
-    ?'Researching the web with Groq…'
-    :action==='generate'?'Building your presentation with Groq…':'Generating with Groq…';
-  setAiBusy(true);
+  const systemPrompt='You are Slide Flow, an expert presentation designer. Create clear, accurate, audience-focused presentation content and follow the requested output format exactly. Think through requests privately; do not reveal hidden chain-of-thought, scratchpad text, or private deliberations. If asked to explain your approach, provide only a concise, high-level summary of the plan or actions taken.';
+  const initialActivity=useWebResearch&&action==='generate'
+    ?'Searching the web for current, reliable information…'
+    :action==='generate'?'Thinking through your request and planning the slides…'
+    :action==='outline'?'Organizing your topic into a clear slide outline…'
+    :action==='rewrite'?'Reviewing and refining the text…'
+    :'Preparing concise speaker notes…';
+  aiActionBusy=true;
+  setAiBusy(true,initialActivity);
+  let actionSummary='';
   try{
     let messages=[
       {role:'system',content:systemPrompt},
@@ -1819,20 +2088,28 @@ Vary the layouts to make the deck visually engaging. Use title-slide for the ope
       const research=await groqChatCompletion([
         {role:'system',content:'Research factual claims for a presentation. Use browser search and return a concise research brief with key facts, dates, and source URLs or citations. Distinguish verified facts from uncertainty.'},
         {role:'user',content:`Research this presentation topic for current, accurate facts: ${prompt}`}
-      ],false,true);
-      $('#aiStatus').textContent='Building your presentation from web research…';
+      ],false,true,1024);
+      setAiActivity('Reviewing the research and drafting your slides…');
       messages=[
         {role:'system',content:`${systemPrompt} Use the supplied research context for factual claims. Include relevant source URLs or citations in the speaker notes; do not invent sources.`},
         {role:'user',content:`${instruction}\n\nResearch context from Groq browser search:\n${research}`}
       ];
     }
-    const text=await groqChatCompletion(messages,jsonMode,useWebResearch&&action!=='generate');
+    const maxCompletionTokens=action==='generate'
+      ?Math.min(6000,500+slideCount*650)
+      :action==='outline'?Math.min(3000,300+slideCount*100):action==='rewrite'?1200:1800;
+    const text=await groqChatCompletion(messages,jsonMode,false,maxCompletionTokens);
     if(action==='generate'){
       const data=parseAiPresentation(text);
-      if(data.slides.length!==slideCount)throw new Error(`Groq returned ${data.slides.length} slides instead of ${slideCount}. Try generating again.`);
+      if(data.slides.length!==slideCount)throw new Error(`TarakshGPT returned ${data.slides.length} slides instead of ${slideCount}. Try generating again.`);
       if(!window.confirm('Replace the current presentation with this generated deck? You can undo afterward.')) {
         $('#aiStatus').textContent='Generation canceled. Your current presentation was kept.';
         return;
+      }
+      let imageResult={added:0,failures:[]};
+      if(useImages){
+        setAiActivity('Finding openly licensed images for your slides…');
+        imageResult=await addAiImageAssets(data.slides);
       }
       const nextPresentation=createAiPresentation(data,prompt,requestedName,themeName);
       beforeChange();
@@ -1842,9 +2119,13 @@ Vary the layouts to make the deck visually engaging. Use title-slide for the ope
       $('#aiPresentationName').value=nextPresentation.name;
       renderAll();
       toast(`Created "${nextPresentation.name}"`);
+      const imageSummary=useImages
+        ?` Added ${imageResult.added} relevant images${imageResult.failures.length?`; ${imageResult.failures.length} image searches fell back to editable placeholders (${imageResult.failures.join('; ')}).`:'.'}`
+        :'';
+      actionSummary=`Created "${nextPresentation.name}" with ${nextPresentation.slides.length} slides using the ${themeName} theme.${imageSummary}`;
     }else if(action==='outline'){
       const lines=text.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
-      if(!lines.length)throw new Error('Groq returned an empty outline.');
+      if(!lines.length)throw new Error('TarakshGPT returned an empty outline.');
       for(const line of lines){
         addSlide();
         const title=currentSlide().objects.find(object=>object.type==='text');
@@ -1852,16 +2133,18 @@ Vary the layouts to make the deck visually engaging. Use title-slide for the ope
       }
       renderAll();
       toast('AI outline inserted');
+      actionSummary=`Added ${lines.length} slides from your outline.`;
     }else if(action==='rewrite'){
-      if(selected){beforeChange();selected.text=text;renderAll();}
-      else {$('#aiPrompt').value=text;}
+      if(selected){beforeChange();selected.text=text;renderAll();actionSummary='Rewrote the selected text.';}
+      else {$('#aiPrompt').value=text;actionSummary='Drafted a rewrite in the message box.';}
     }else if(action==='notes'){
-      beforeChange();currentSlide().notes=text;renderAll();
+      beforeChange();currentSlide().notes=text;renderAll();actionSummary=`Added speaker notes to slide ${store.presentation.currentIndex+1}.`;
     }
-    $('#aiStatus').textContent='Complete.';
+    $('#aiStatus').textContent=actionSummary||'Done.';
   }catch(error){
-    $('#aiStatus').textContent=`Groq error: ${error.message}`;
+    $('#aiStatus').textContent=`I couldn't complete that request: ${error.message}`;
   }finally{
+    aiActionBusy=false;
     setAiBusy(false);
   }
 }
@@ -1870,8 +2153,13 @@ const savedTheme=localStorage.getItem('powrflow-ui-theme')||'dark';
 if(savedTheme==='dark')document.body.classList.add('dark');
 updateThemeToggle();
 $('#closeAi').onclick=closeAiDrawer;
-$('#aiModel').addEventListener('change',()=>localStorage.setItem('powrflow-groq-model',$('#aiModel').value));
 document.querySelectorAll('[data-ai-action]').forEach(button=>button.onclick=()=>runAiAction(button.dataset.aiAction));
+$('#aiPrompt').addEventListener('keydown',event=>{
+  if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){
+    event.preventDefault();
+    runAiAction('generate');
+  }
+});
 renderAll();
 requestAnimationFrame(() => fitSlide(false));
 if ('ResizeObserver' in window) {
